@@ -368,8 +368,8 @@ def show_rooms(frame):
             row += 1
 
 
-#ShowBooking
-#Showing Booking
+# SHOW BOOKING
+
 def show_booking(frame):
 
     for widget in frame.winfo_children():
@@ -394,7 +394,7 @@ def show_booking(frame):
     ctk.CTkLabel(
         card,
         text="Enter Booking Details",
-        font=("Arial",18,"bold")
+        font=("Arial", 18, "bold")
     ).pack(pady=15)
 
     name = ctk.CTkEntry(card, placeholder_text="Customer Name", width=320, height=40)
@@ -411,62 +411,119 @@ def show_booking(frame):
 
     def book():
 
-        if not name.get() or not phone.get() or not room.get() or not days.get():
-            messagebox.showerror("Error","All fields required")
+        customer_name = name.get().strip()
+        customer_phone = phone.get().strip()
+        room_no = room.get().strip()
+        days_text = days.get().strip()
+
+        # VALIDATION
+        if not customer_name or not customer_phone or not room_no or not days_text:
+            messagebox.showerror("Error", "All fields are required")
             return
 
-        conn = connect()
-        cur = conn.cursor()
+        try:
+            number_of_days = int(days_text)
 
-        from datetime import date, timedelta
+            if number_of_days <= 0:
+                messagebox.showerror("Error", "Days must be greater than zero")
+                return
 
-        bill = int(days.get()) * 1500
+        except ValueError:
+            messagebox.showerror("Error", "Enter a valid number of days")
+            return
 
-        check_in = date.today()
-        check_out = check_in + timedelta(days=int(days.get()))
+        conn = None
+        cur = None
 
-        # INSERT BOOKING
-        cur.execute("""
-        INSERT INTO bookings
-        (name,phone,room_no,days,bill,status,booking_date)
-        VALUES(%s,%s,%s,%s,%s,'Booked',NOW())
-        """,
-        (
-            name.get(),
-            phone.get(),
-            room.get(),
-            days.get(),
-            bill
-        ))
+        try:
+            conn = connect()
+            cur = conn.cursor()
 
-        # UPDATE ROOM STATUS
-        cur.execute("""
-        UPDATE rooms
-        SET status='Booked',
-            check_in=%s,
-            check_out=%s
-        WHERE room_no=%s
-        """,
-        (
-            check_in,
-            check_out,
-            room.get()
-        ))
+            # FETCH ROOM PRICE AND STATUS
+            cur.execute(
+                "SELECT price, status FROM rooms WHERE room_no=%s",
+                (room_no,)
+            )
 
-        conn.commit()
+            room_data = cur.fetchone()
 
-        messagebox.showinfo(
-            "Success",
-            f"Room Booked!\nBill: ₹{bill}\nCheck-in: {check_in}\nCheck-out: {check_out}"
-        )
+            if not room_data:
+                messagebox.showerror("Error", "Room number does not exist")
+                return
 
-        # CLEAR INPUTS
-        name.delete(0,"end")
-        phone.delete(0,"end")
-        room.delete(0,"end")
-        days.delete(0,"end")
+            room_price = room_data[0]
+            room_status = room_data[1]
 
-    # BOOK BUTTON ← THIS WAS MISSING
+            if room_status != "Available":
+                messagebox.showerror("Error", "This room is not available")
+                return
+
+            # CALCULATE BILL
+            bill = room_price * number_of_days
+
+            # CHECK-IN / CHECK-OUT
+            from datetime import date, timedelta
+
+            check_in = date.today()
+            check_out = check_in + timedelta(days=number_of_days)
+
+            # INSERT BOOKING
+            cur.execute("""
+                INSERT INTO bookings
+                (name, phone, room_no, days, bill, status, booking_date)
+                VALUES (%s, %s, %s, %s, %s, 'Booked', NOW())
+            """, (
+                customer_name,
+                customer_phone,
+                room_no,
+                number_of_days,
+                bill
+            ))
+
+            # UPDATE ROOM STATUS
+            cur.execute("""
+                UPDATE rooms
+                SET status='Booked',
+                    check_in=%s,
+                    check_out=%s
+                WHERE room_no=%s
+            """, (
+                check_in,
+                check_out,
+                room_no
+            ))
+
+            conn.commit()
+
+            messagebox.showinfo(
+                "Booking Successful",
+                f"Room Booked Successfully!\n\n"
+                f"Room: {room_no}\n"
+                f"Price per night: ₹{room_price}\n"
+                f"Days: {number_of_days}\n"
+                f"Total Bill: ₹{bill}\n"
+                f"Check-in: {check_in}\n"
+                f"Check-out: {check_out}"
+            )
+
+            # CLEAR FIELDS
+            name.delete(0, "end")
+            phone.delete(0, "end")
+            room.delete(0, "end")
+            days.delete(0, "end")
+
+        except Exception as e:
+            if conn:
+                conn.rollback()
+
+            messagebox.showerror("Database Error", str(e))
+
+        finally:
+            if cur:
+                cur.close()
+            if conn:
+                conn.close()
+
     ctk.CTkButton(
         card,
         text="BOOK NOW",
@@ -474,7 +531,7 @@ def show_booking(frame):
         hover_color="#1d4ed8",
         width=220,
         height=45,
-        font=("Arial",14,"bold"),
+        font=("Arial", 14, "bold"),
         command=book
     ).pack(pady=20)
 
@@ -483,31 +540,34 @@ def show_booking(frame):
 
 
 
-#SHOW TABLE
+# SHOW BOOKINGS TABLE
+
 def show_table(frame):
 
     for widget in frame.winfo_children():
         widget.destroy()
 
-    # TITLE
     ctk.CTkLabel(
         frame,
         text="BOOKING MANAGEMENT",
         font=("Arial", 24, "bold")
     ).pack(pady=10)
 
-    # TOP CONTROL BAR
+    # TOP SEARCH BAR
     top_bar = ctk.CTkFrame(frame, fg_color="#1e1e1e")
     top_bar.pack(fill="x", padx=20, pady=10)
 
-    search_entry = ctk.CTkEntry(top_bar, placeholder_text="Search by Name / Room")
+    search_entry = ctk.CTkEntry(
+        top_bar,
+        placeholder_text="Search by Name / Room",
+        width=300
+    )
     search_entry.pack(side="left", padx=10, pady=10)
 
     # TABLE FRAME
     table_frame = ctk.CTkFrame(frame, fg_color="#1e1e1e", corner_radius=15)
     table_frame.pack(fill="both", expand=True, padx=20, pady=10)
 
-    # STYLE
     style = ttk.Style()
     style.theme_use("default")
 
@@ -529,122 +589,156 @@ def show_table(frame):
 
     style.map("Treeview", background=[("selected", "#1f6feb")])
 
-    # SCROLLBAR
+    columns = ("ID", "Name", "Phone", "Room", "Days",
+               "Bill", "CheckIn", "Status")
+
+    # VERTICAL SCROLLBAR
     scroll_y = ttk.Scrollbar(table_frame, orient="vertical")
+
+   # HORIZONTAL SCROLLBAR
+    scroll_x = ttk.Scrollbar(table_frame, orient="horizontal")
 
     table = ttk.Treeview(
         table_frame,
-        columns=("ID","Name","Phone","Room","Days","Bill","CheckIn","Status"),
+        columns=columns,
         show="headings",
-        yscrollcommand=scroll_y.set
+        yscrollcommand=scroll_y.set,
+        xscrollcommand=scroll_x.set
     )
 
+    # CONNECT SCROLLBARS
     scroll_y.config(command=table.yview)
-    scroll_y.pack(side="right", fill="y")
+    scroll_x.config(command=table.xview)
 
-    for col in ("ID","Name","Phone","Room","Days","Bill","CheckIn","Status"):
+    # POSITION SCROLLBARS
+    scroll_y.pack(side="right", fill="y")
+    scroll_x.pack(side="bottom", fill="x")
+
+
+    for col in columns:
         table.heading(col, text=col)
         table.column(col, anchor="center", width=120)
 
-    # LOAD DATA FUNCTION
-    def load_data(filter_text=""):
-        for row in table.get_children():
-            table.delete(row)
-
-        conn = connect()
-        cur = conn.cursor()
-
-        if filter_text:
-            query = """
-            SELECT * FROM bookings
-            WHERE name LIKE %s OR room_no LIKE %s
-            """
-            cur.execute(query, (f"%{filter_text}%", f"%{filter_text}%"))
-        else:
-            cur.execute("""
-            SELECT id,name,phone,room_no,days,bill,booking_date,status
-            FROM bookings
-            """)
-
-        rows = cur.fetchall()
-
-        for row in rows:
-
-            formatted_date = row[6].strftime("%d-%m-%Y %I:%M %p")
-
-        new_row = (
-        row[0],   # ID
-        row[1],   # Name
-        row[2],   # Phone
-        row[3],   # Room
-        row[4],   # Days
-        row[5],   # Bill
-        formatted_date,
-        row[7]
-    )
-
-        status = row[7]
-
-        if status == "Vacated":
-
-            table.insert(
-            "",
-            "end",
-            values=new_row,
-            tags=("vacated",)
-        )
-
-        else:
-  
-            table.insert(
-            "",
-            "end",
-            values=new_row,
-            tags=("booked",)
-        )
-
-        table.tag_configure(
-    "vacated",
-    background="#facc15",
-    foreground="black"
-)
-
-        table.tag_configure(
-    "booked",
-    background="#2b2b2b",
-    foreground="white"
-)
-
-    load_data()
-
     table.pack(fill="both", expand=True)
 
-    # SEARCH FUNCTION
-    def search():
-        load_data(search_entry.get())
+    table.tag_configure(
+        "vacated",
+        background="#facc15",
+        foreground="black"
+    )
 
-    # BUTTONS
-    btn_frame = ctk.CTkFrame(frame, fg_color="#1e1e1e")
-    btn_frame.pack(fill="x", padx=20, pady=10)
+    table.tag_configure(
+        "booked",
+        background="#2b2b2b",
+        foreground="white"
+    )
+
+    # LOAD ALL BOOKINGS
+    def load_data(filter_text=""):
+
+        for item in table.get_children():
+            table.delete(item)
+
+        conn = None
+        cur = None
+
+        try:
+            conn = connect()
+            cur = conn.cursor()
+
+            # USE SAME COLUMN ORDER IN BOTH CASES
+            query = """
+                SELECT id, name, phone, room_no, days, bill, booking_date, status
+                FROM bookings
+            """
+
+            if filter_text:
+                query += """
+                    WHERE name LIKE %s OR room_no LIKE %s
+                """
+                cur.execute(query, (
+                    f"%{filter_text}%",
+                    f"%{filter_text}%"
+                ))
+            else:
+                cur.execute(query)
+
+            rows = cur.fetchall()
+
+            # IMPORTANT: INSERT EACH ROW INSIDE THE LOOP
+            for row in rows:
+
+                booking_date = row[6]
+
+                if booking_date:
+                    formatted_date = booking_date.strftime("%d-%m-%Y %I:%M %p")
+                else:
+                    formatted_date = ""
+
+                new_row = (
+                    row[0],  # ID
+                    row[1],  # Name
+                    row[2],  # Phone
+                    row[3],  # Room
+                    row[4],  # Days
+                    row[5],  # Bill
+                    formatted_date,
+                    row[7]   # Status
+                )
+
+                if row[7] == "Vacated":
+                    table.insert(
+                        "",
+                        "end",
+                        values=new_row,
+                        tags=("vacated",)
+                    )
+                else:
+                    table.insert(
+                        "",
+                        "end",
+                        values=new_row,
+                        tags=("booked",)
+                    )
+
+        except Exception as e:
+            messagebox.showerror("Database Error", str(e))
+
+        finally:
+            if cur:
+                cur.close()
+            if conn:
+                conn.close()
+
+    # SEARCH
+    def search():
+        load_data(search_entry.get().strip())
 
     ctk.CTkButton(
-        btn_frame,
+        top_bar,
         text="🔍 Search",
         fg_color="#1f6feb",
         command=search
     ).pack(side="left", padx=10)
 
     ctk.CTkButton(
-        btn_frame,
+        top_bar,
         text="🔄 Refresh",
         fg_color="#16a34a",
         command=lambda: load_data()
     ).pack(side="left", padx=10)
 
+    # LOAD BOOKINGS WHEN PAGE OPENS
+    load_data()
+
+
 
 
         
 
+
+
+# DELETE / VACATE BOOKINGS
 
 def delete_booking_ui(frame):
 
@@ -661,137 +755,253 @@ def delete_booking_ui(frame):
     table_frame = ctk.CTkFrame(frame, fg_color="#1e1e1e")
     table_frame.pack(pady=20, padx=20, fill="both", expand=True)
 
-    scroll = ttk.Scrollbar(table_frame, orient="vertical")
+
+    columns = ("ID", "Name", "Phone", "Room", "Days",
+               "Bill", "CheckIn", "Status")
+
+    # VERTICAL SCROLLBAR
+    scroll_y = ttk.Scrollbar(table_frame, orient="vertical")
+
+    # HORIZONTAL SCROLLBAR
+    scroll_x = ttk.Scrollbar(table_frame, orient="horizontal")
 
     table = ttk.Treeview(
         table_frame,
-        columns=("ID","Name","Phone","Room","Days","Bill","CheckIn","Status"),
+        columns=columns,
         show="headings",
-        yscrollcommand=scroll.set
+        yscrollcommand=scroll_y.set,
+        xscrollcommand=scroll_x.set
     )
 
-    scroll.config(command=table.yview)
-    scroll.pack(side="right", fill="y")
+    # CONNECT SCROLLBARS
+    scroll_y.config(command=table.yview)
+    scroll_x.config(command=table.xview)
 
-    for col in ("ID","Name","Phone","Room","Days","Bill","CheckIn","Status"):
+    # POSITION SCROLLBARS
+    scroll_y.pack(side="right", fill="y")
+    scroll_x.pack(side="bottom", fill="x")
+
+
+    for col in columns:
         table.heading(col, text=col)
         table.column(col, anchor="center", width=120)
 
-    conn = connect()
-    cur = conn.cursor()
-    cur.execute("""
-SELECT id,name,phone,room_no,days,bill,booking_date,status
-FROM bookings
-""")
-    rows = cur.fetchall()
-
-    for row in rows:
-
-        formatted_date = row[6].strftime("%d-%m-%Y %I:%M %p")
-
-    new_row = (
-        row[0],   # ID
-        row[1],   # Name
-        row[2],   # Phone
-        row[3],   # Room
-        row[4],   # Days
-        row[5],   # Bill
-        formatted_date,
-        row[7]
-    )
-
-    status = row[7]
-
-    if status == "Vacated":
-
-        table.insert(
-            "",
-            "end",
-            values=new_row,
-            tags=("vacated",)
-        )
-
-    else:
-
-        table.insert(
-            "",
-            "end",
-            values=new_row,
-            tags=("booked",)
-        )
-    table.tag_configure(
-    "vacated",
-    background="#facc15",
-    foreground="black"
-)
-
-    table.tag_configure(
-    "booked",
-    background="#2b2b2b",
-    foreground="white"
-)
-
     table.pack(fill="both", expand=True)
 
-    # STORE SELECTED ROW
-    selected_data = {"id": None, "room": None}
+    table.tag_configure(
+        "vacated",
+        background="#facc15",
+        foreground="black"
+    )
+
+    table.tag_configure(
+        "booked",
+        background="#2b2b2b",
+        foreground="white"
+    )
+
+    # LOAD ALL BOOKINGS
+    def load_bookings():
+
+        for item in table.get_children():
+            table.delete(item)
+
+        conn = None
+        cur = None
+
+        try:
+            conn = connect()
+            cur = conn.cursor()
+
+            cur.execute("""
+                SELECT id, name, phone, room_no, days, bill, booking_date, status
+                FROM bookings
+                ORDER BY id DESC
+            """)
+
+            rows = cur.fetchall()
+
+            # IMPORTANT: INSERT EVERY RECORD
+            for row in rows:
+
+                booking_date = row[6]
+
+                if booking_date:
+                    formatted_date = booking_date.strftime("%d-%m-%Y %I:%M %p")
+                else:
+                    formatted_date = ""
+
+                new_row = (
+                    row[0],
+                    row[1],
+                    row[2],
+                    row[3],
+                    row[4],
+                    row[5],
+                    formatted_date,
+                    row[7]
+                )
+
+                if row[7] == "Vacated":
+                    table.insert(
+                        "",
+                        "end",
+                        values=new_row,
+                        tags=("vacated",)
+                    )
+                else:
+                    table.insert(
+                        "",
+                        "end",
+                        values=new_row,
+                        tags=("booked",)
+                    )
+
+        except Exception as e:
+            messagebox.showerror("Database Error", str(e))
+
+        finally:
+            if cur:
+                cur.close()
+            if conn:
+                conn.close()
+
+    # LOAD TABLE ON OPEN
+    load_bookings()
+
+    # SELECTED BOOKING
+    selected_data = {"id": None, "room": None, "status": None}
 
     def on_select(event):
+
         selected = table.focus()
+
+        if not selected:
+            return
+
         data = table.item(selected)["values"]
+
         if data:
             selected_data["id"] = data[0]
             selected_data["room"] = data[3]
+            selected_data["status"] = data[7]
 
     table.bind("<<TreeviewSelect>>", on_select)
 
-    # ================= VACATE =================
+    # VACATE ROOM
     def vacate():
 
         if not selected_data["id"]:
             messagebox.showerror("Error", "Select a booking first")
             return
 
-        conn = connect()
-        cur = conn.cursor()
+        if selected_data["status"] == "Vacated":
+            messagebox.showwarning("Warning", "This booking is already vacated")
+            return
 
-        cur.execute("UPDATE bookings SET status='Vacated' WHERE id=%s",
-                    (selected_data["id"],))
+        conn = None
+        cur = None
 
-        cur.execute("UPDATE rooms SET status='Available' WHERE room_no=%s",
-                    (selected_data["room"],))
+        try:
+            conn = connect()
+            cur = conn.cursor()
 
-        conn.commit()
+            cur.execute("""
+                UPDATE bookings
+                SET status='Vacated'
+                WHERE id=%s
+            """, (selected_data["id"],))
 
-        messagebox.showinfo("Success", "Room marked as VACATED")
-        delete_booking_ui(frame)
+            cur.execute("""
+                UPDATE rooms
+                SET status='Available',
+                    check_in=NULL,
+                    check_out=NULL
+                WHERE room_no=%s
+            """, (selected_data["room"],))
 
-    # ================= DELETE =================
+            conn.commit()
+
+            messagebox.showinfo("Success", "Room marked as VACATED")
+
+            # REFRESH TABLE
+            selected_data["id"] = None
+            selected_data["room"] = None
+            selected_data["status"] = None
+
+            load_bookings()
+
+        except Exception as e:
+            if conn:
+                conn.rollback()
+
+            messagebox.showerror("Database Error", str(e))
+
+        finally:
+            if cur:
+                cur.close()
+            if conn:
+                conn.close()
+
+    # DELETE BOOKING
     def delete():
 
         if not selected_data["id"]:
             messagebox.showerror("Error", "Select a booking first")
             return
 
-        confirm = messagebox.askyesno("Confirm", "Delete booking permanently?")
+        confirm = messagebox.askyesno(
+            "Confirm",
+            "Delete booking permanently?"
+            )
 
-        if confirm:
+        if not confirm:
+            return
 
+        conn = None
+        cur = None
+
+        try:
             conn = connect()
             cur = conn.cursor()
 
-            cur.execute("DELETE FROM bookings WHERE id=%s",
-                        (selected_data["id"],))
+            cur.execute("""
+                DELETE FROM bookings
+                WHERE id=%s
+            """, (selected_data["id"],))
 
-            cur.execute("UPDATE rooms SET status='Available' WHERE room_no=%s",
-                        (selected_data["room"],))
+            cur.execute("""
+                UPDATE rooms
+                SET status='Available',
+                    check_in=NULL,
+                    check_out=NULL
+                WHERE room_no=%s
+            """, (selected_data["room"],))
 
             conn.commit()
 
             messagebox.showinfo("Success", "Booking Deleted")
-            delete_booking_ui(frame)
 
-    # ================= BUTTONS =================
+            selected_data["id"] = None
+            selected_data["room"] = None
+            selected_data["status"] = None
+
+            # REFRESH TABLE
+            load_bookings()
+
+        except Exception as e:
+            if conn:
+                conn.rollback()
+
+            messagebox.showerror("Database Error", str(e))
+
+        finally:
+            if cur:
+                cur.close()
+            if conn:
+                conn.close()
+
+    # BUTTONS
     btn_frame = ctk.CTkFrame(frame, fg_color="transparent")
     btn_frame.pack(pady=10)
 
